@@ -1,0 +1,11 @@
+# Built exe (build.ps1 makes it; release downloads go on the Releases page)
+bin/
+obj/
+*.pdb
+
+# Editor and Windows clutter
+.vs/
+*.user
+*.suo
+Thumbs.db
+desktop.ini
