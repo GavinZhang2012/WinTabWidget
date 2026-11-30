@@ -5,6 +5,15 @@
 A small Windows tray app that takes over **Win+Tab** and lets you choose what it does.
 By default it opens a dark window-switcher widget with search.
 
+## Install
+
+- **Download:** get `WinTabWidget.exe` from the [latest release](https://github.com/GavinZhang2012/WinTabWidget/releases/latest) and run it. Nothing to install.
+- **Scoop:**
+  ```powershell
+  scoop bucket add wintab https://github.com/GavinZhang2012/scoop-bucket
+  scoop install wintab
+  ```
+
 ## Use it
 
 - Run `bin\WinTabWidget.exe`. A two-windows icon appears in the system tray.
