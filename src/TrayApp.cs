@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace WinTabWidget
 {
@@ -84,6 +85,15 @@ namespace WinTabWidget
                 });
             };
 
+            // Keep Win+Tab working after long breaks: Windows can silently drop the hook, so put in a
+            // fresh one every minute and straight after waking from sleep or unlocking the PC.
+            NativeMethods.DisableProcessThrottling();
+            rehookTimer = new System.Windows.Forms.Timer { Interval = 60 * 1000 };
+            rehookTimer.Tick += delegate { hook.Reinstall(); };
+            rehookTimer.Start();
+            SystemEvents.PowerModeChanged += OnPowerModeChanged;
+            SystemEvents.SessionSwitch += OnSessionSwitch;
+
             if (settings.FirstRun)
             {
                 settings.FirstRun = false;
@@ -101,6 +111,19 @@ namespace WinTabWidget
             {
                 switcher.BeginInvoke((Action)delegate { switcher.ShowOrCycle(false, false); });
             }, null, -1, false);
+        }
+
+        private readonly System.Windows.Forms.Timer rehookTimer;
+
+        private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+        {
+            if (e.Mode == PowerModes.Resume) hook.Reinstall();
+        }
+
+        private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
+        {
+            if (e.Reason == SessionSwitchReason.SessionUnlock || e.Reason == SessionSwitchReason.ConsoleConnect)
+                hook.Reinstall();
         }
 
         public const string ShowSignalName = "WinTabWidget_Show";
@@ -177,6 +200,9 @@ namespace WinTabWidget
 
         protected override void ExitThreadCore()
         {
+            rehookTimer.Stop();
+            SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            SystemEvents.SessionSwitch -= OnSessionSwitch;
             hook.Dispose();
             tray.Visible = false;
             tray.Dispose();

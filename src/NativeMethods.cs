@@ -56,6 +56,30 @@ namespace WinTabWidget
         }
         [DllImport("user32.dll")] public static extern int GetMessage(out MSG msg, IntPtr hWnd, uint min, uint max);
         [DllImport("user32.dll")] public static extern bool PostThreadMessage(uint threadId, uint msg, IntPtr w, IntPtr l);
+        public const uint WM_APP = 0x8000;
+
+        // Windows 11 "efficiency mode" (EcoQoS) slows down background apps with no visible window.
+        // A slowed-down keyboard hook can miss Windows' time limit and get removed, so opt out.
+        [StructLayout(LayoutKind.Sequential)]
+        private struct POWER_THROTTLING_STATE { public uint Version, ControlMask, StateMask; }
+        [DllImport("kernel32.dll")] private static extern bool SetProcessInformation(IntPtr process, int infoClass, ref POWER_THROTTLING_STATE info, int size);
+        [DllImport("kernel32.dll")] private static extern bool SetThreadInformation(IntPtr thread, int infoClass, ref POWER_THROTTLING_STATE info, int size);
+        [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
+        [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentThread();
+
+        public static void DisableProcessThrottling()
+        {
+            // ProcessPowerThrottling = 4; ControlMask EXECUTION_SPEED with StateMask 0 = never throttle
+            var s = new POWER_THROTTLING_STATE { Version = 1, ControlMask = 1, StateMask = 0 };
+            try { SetProcessInformation(GetCurrentProcess(), 4, ref s, Marshal.SizeOf(s)); } catch (Exception) { } // Windows 10 before 1709: not there
+        }
+
+        public static void DisableThreadThrottling()
+        {
+            // ThreadPowerThrottling = 3
+            var s = new POWER_THROTTLING_STATE { Version = 1, ControlMask = 1, StateMask = 0 };
+            try { SetThreadInformation(GetCurrentThread(), 3, ref s, Marshal.SizeOf(s)); } catch (Exception) { }
+        }
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr GetModuleHandle(string name);
         [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vKey);
         [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);

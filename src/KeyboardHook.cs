@@ -41,9 +41,14 @@ namespace WinTabWidget
                 ready.Set();
                 if (hookId == IntPtr.Zero) return;
 
+                NativeMethods.DisableThreadThrottling();
+
                 // A message loop: Windows delivers the hook calls through it.
                 NativeMethods.MSG msg;
-                while (NativeMethods.GetMessage(out msg, IntPtr.Zero, 0, 0) > 0) { }
+                while (NativeMethods.GetMessage(out msg, IntPtr.Zero, 0, 0) > 0)
+                {
+                    if (msg.message == WM_REINSTALL) InstallAgain();
+                }
                 NativeMethods.UnhookWindowsHookEx(hookId);
                 hookId = IntPtr.Zero;
             });
@@ -53,6 +58,27 @@ namespace WinTabWidget
             thread.Start();
             ready.WaitOne();
             if (startError != null) throw startError;
+        }
+
+        // Windows removes a slow hook without telling anyone (for example the first key press after a
+        // long break, when Windows has moved the app's memory to disk or slowed it down). There's no way
+        // to ask "is my hook still there?", so the app calls Reinstall now and then, and after sleep or
+        // unlocking: it swaps in a fresh hook, which costs almost nothing.
+        private const uint WM_REINSTALL = NativeMethods.WM_APP + 1;
+
+        public void Reinstall()
+        {
+            if (threadId != 0) NativeMethods.PostThreadMessage(threadId, WM_REINSTALL, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        private void InstallAgain()
+        {
+            if (swallowTabUp || NativeMethods.IsWinDown()) return; // mid Win+Tab: try next time
+            IntPtr fresh = NativeMethods.SetWindowsHookEx(NativeMethods.WH_KEYBOARD_LL, proc, NativeMethods.GetModuleHandle(null), 0);
+            if (fresh == IntPtr.Zero) return; // keep the old one
+            IntPtr old = hookId;
+            hookId = fresh;
+            NativeMethods.UnhookWindowsHookEx(old); // fine even if Windows already removed it
         }
 
         private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
