@@ -43,6 +43,8 @@ namespace WinTabWidget
         [PreserveSig] int MoveDesktop(IntPtr desktop, int index);
         [PreserveSig] int RemoveDesktop(IntPtr desktop, IntPtr fallback);
         [PreserveSig] int FindDesktop(ref Guid id, out IntPtr desktop);
+        [PreserveSig] int GetDesktopSwitchIncludeExcludeViews(IntPtr desktop, out IntPtr include, out IntPtr exclude); // unused, keeps the order
+        [PreserveSig] int SetDesktopName(IntPtr desktop, IntPtr name); // name is an HSTRING
     }
 
     [ComImport, Guid("1841C6D7-4F9D-42C0-AF41-8747538F10E5"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -199,6 +201,13 @@ namespace WinTabWidget
 
         private static string NameOf(Guid id, int index)
         {
+            string name = CustomName(id);
+            return name.Length > 0 ? name : "Desktop " + (index + 1);
+        }
+
+        // The name you gave a desktop, or "" if it still has the default "Desktop N".
+        public static string CustomName(Guid id)
+        {
             try
             {
                 using (var sub = Registry.CurrentUser.OpenSubKey(Key + @"\Desktops\" + id.ToString("B").ToUpperInvariant()))
@@ -208,7 +217,7 @@ namespace WinTabWidget
                 }
             }
             catch (Exception) { }
-            return "Desktop " + (index + 1);
+            return "";
         }
 
         // Which desktop a window is on (Guid.Empty if Windows won't say, e.g. pinned to all desktops).
@@ -236,6 +245,36 @@ namespace WinTabWidget
                 return true;
             });
             return made;
+        }
+
+        [DllImport("combase.dll", CharSet = CharSet.Unicode)]
+        private static extern int WindowsCreateString(string text, int length, out IntPtr hstring);
+        [DllImport("combase.dll")]
+        private static extern int WindowsDeleteString(IntPtr hstring);
+
+        public const int MaxNameLength = 60;
+
+        // Renames a desktop the same way Task View does, so the name shows there too.
+        // An empty name goes back to the default "Desktop N". Returns false if Windows wouldn't do it.
+        public static bool Rename(Guid desktopId, string name)
+        {
+            name = (name ?? "").Trim();
+            if (name.Length > MaxNameLength) name = name.Substring(0, MaxNameLength);
+            return Try(delegate
+            {
+                IntPtr desktop = IntPtr.Zero, text = IntPtr.Zero;
+                try
+                {
+                    if (manager.FindDesktop(ref desktopId, out desktop) != 0 || desktop == IntPtr.Zero) return false;
+                    if (name.Length > 0 && WindowsCreateString(name, name.Length, out text) != 0) return false;
+                    return manager.SetDesktopName(desktop, text) == 0; // a null HSTRING is the empty string
+                }
+                finally
+                {
+                    if (text != IntPtr.Zero) WindowsDeleteString(text);
+                    if (desktop != IntPtr.Zero) Marshal.Release(desktop);
+                }
+            });
         }
 
         // Moves any app's window to another desktop.

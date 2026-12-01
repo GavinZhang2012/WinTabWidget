@@ -17,7 +17,8 @@ namespace WinTabWidget
 
         public const string GlyphAdd = "", GlyphCheck = "", GlyphFolder = "", GlyphApps = "";
 
-        public const string GlyphPin = "", GlyphGlobe = "", GlyphApp = "";
+        public const string GlyphEdit = "", GlyphUndo = "";
+        public const string GlyphPin ="", GlyphGlobe = "", GlyphApp = "";
 
         // Colours shared by the widget and the settings window.
         public static readonly Color Bg = Color.FromArgb(28, 28, 34);

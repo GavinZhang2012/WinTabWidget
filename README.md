@@ -43,6 +43,7 @@ The list is grouped by desktop: this desktop first, then Desktop 1, 2, 3… Each
 - **Ctrl+1–9**: move the picked window to that desktop (the number is shown on each heading). One past the last makes a new desktop.
 - **Right-click** a window: a menu of all desktops, plus Close window.
 - **New desktop** button (or **Ctrl+N**): makes a new desktop *without* leaving the one you're on.
+- **Rename a desktop**: double-click its heading, right-click it → Rename, or press **F2** (renames the picked window's desktop). Type a name, then Enter to save or Esc to cancel. Leave it empty to go back to "Desktop N". The name is saved in Windows itself, so Task View shows it too.
 - A short message along the bottom says what happened.
 
 ## Settings

@@ -32,6 +32,13 @@ namespace WinTabWidget
         private readonly Font buttonFont = new Font("Segoe UI", 9f);
         private readonly Font crossFont = new Font(Ui.IconFontName, 9f);
         private RoundButton newDesktopButton;
+        private readonly ContextMenuStrip desktopMenu = new ContextMenuStrip();
+
+        // Renaming a desktop: a small box that sits on top of its heading.
+        private readonly RoundPanel renamePanel = new RoundPanel { Radius = 8, Visible = false };
+        private readonly TextBox renameBox = new TextBox();
+        private DesktopInfo renaming; // null when not renaming
+        private const string RenameHint = "Type a name  ·  Enter save  ·  Esc cancel  ·  Leave it empty for the normal name";
         private readonly PinBar pinBar;
         private readonly Panel pinPanel = new Panel();
         private readonly ContextMenuStrip pinMenu = new ContextMenuStrip();
@@ -171,6 +178,30 @@ namespace WinTabWidget
                 else SwitchToSelected();
             };
             list.MouseLeave += delegate { SetHover(-1, false); };
+            list.MouseDoubleClick += delegate (object s, MouseEventArgs e)
+            {
+                if (e.Button != MouseButtons.Left) return;
+                int i = list.IndexFromPoint(e.Location);
+                if (i >= 0 && i < rows.Count && rows[i].IsHeader && rows[i].Desktop != null) StartRename(rows[i].Desktop);
+            };
+            list.MouseWheel += delegate { if (renaming != null) FinishRename(true); }; // the box doesn't scroll with the list
+
+            renameBox.BorderStyle = BorderStyle.None;
+            renameBox.BackColor = Panel2;
+            renameBox.ForeColor = TextMain;
+            renameBox.Font = titleFont;
+            renameBox.MaxLength = VirtualDesktops.MaxNameLength;
+            renameBox.Dock = DockStyle.Fill;
+            renameBox.LostFocus += delegate
+            {
+                // Clicking somewhere else saves, like renaming a file in Explorer.
+                BeginInvoke((Action)delegate { if (renaming != null && !renameBox.Focused) FinishRename(true); });
+            };
+            renamePanel.Fill = Panel2;
+            renamePanel.BackColor = Bg;
+            renamePanel.Padding = new Padding(S(10), S(6), S(10), S(2));
+            renamePanel.Controls.Add(renameBox);
+            list.Controls.Add(renamePanel);
             closeWatch.Tick += delegate { WatchClosing(); };
             var listPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(S(8), S(4), S(8), S(4)) };
             listPanel.Controls.Add(list);
@@ -213,6 +244,8 @@ namespace WinTabWidget
             moveMenu.ShowCheckMargin = true;
             moveMenu.Closed += delegate { if (IsOpen) search.Focus(); };
             pinMenu.Closed += delegate { if (IsOpen) search.Focus(); };
+            desktopMenu.Font = buttonFont;
+            desktopMenu.Closed += delegate { if (IsOpen && renaming == null) search.Focus(); };
 
             // Docking order: the control added last is placed first.
             Controls.Add(listPanel);
@@ -344,6 +377,7 @@ namespace WinTabWidget
         public void HideWidget()
         {
             if (!open || closing) return;
+            if (renaming != null) FinishRename(true);
             EndDrag();
             clockTimer.Stop();
             closing = true;
@@ -533,6 +567,7 @@ namespace WinTabWidget
             lastWindowRow = -1;
             if (select >= 0) list.SelectedIndex = select;
             count.Text = windows + (windows == 1 ? " window" : " windows");
+            if (renaming != null) PlaceRenameBox(); // rows may have moved
         }
 
         // Headings and empty lines can't be selected: clicking one puts the selection back.
@@ -791,6 +826,102 @@ namespace WinTabWidget
             MoveWindow(w, d.Id);
         }
 
+        // ---- Renaming desktops ----
+
+        // Right-click a desktop heading.
+        private void ShowDesktopMenu(DesktopInfo d, Point at)
+        {
+            MenuStyle.Apply(desktopMenu, settings.Accent, scale);
+            desktopMenu.Items.Clear();
+            MenuStyle.Heading(desktopMenu, d.Name, MenuStyle.Glyph(Ui.GlyphDesktop, TextMain, scale));
+            var rename = MenuStyle.Item(desktopMenu, Ui.GlyphEdit, "Rename", delegate { StartRename(d); });
+            rename.ShortcutKeyDisplayString = "F2";
+            rename.ShowShortcutKeys = true;
+            if (VirtualDesktops.CustomName(d.Id).Length > 0)
+                MenuStyle.Item(desktopMenu, Ui.GlyphUndo, "Go back to \"Desktop " + (d.Index + 1) + "\"", delegate { ApplyRename(d, ""); });
+            desktopMenu.Show(list, at);
+        }
+
+        // F2: rename the picked window's desktop (or this desktop if nothing is picked).
+        private void RenameSelectedDesktop()
+        {
+            if (desktops == null) { Flash("Windows wouldn't list the desktops."); return; }
+            var w = SelectedWindow();
+            DesktopInfo d = null;
+            if (w != null) d = desktops.Find(x => x.Id == w.DesktopId);
+            if (d == null) d = desktops.Find(x => x.IsCurrent);
+            if (d != null) StartRename(d);
+        }
+
+        private int HeaderRowOf(DesktopInfo d)
+        {
+            for (int i = 0; i < rows.Count; i++)
+                if (rows[i].IsHeader && rows[i].Desktop != null && rows[i].Desktop.Id == d.Id) return i;
+            return -1;
+        }
+
+        private void StartRename(DesktopInfo d)
+        {
+            if (renaming != null) FinishRename(true);
+            int i = HeaderRowOf(d);
+            if (i < 0) return;
+            list.TopIndex = Math.Min(list.TopIndex, i); // make sure the heading is on screen
+            renaming = d;
+            renameBox.Text = d.Name;
+            PlaceRenameBox();
+            renamePanel.Border = settings.Accent;
+            renamePanel.Visible = true;
+            renamePanel.BringToFront();
+            hint.Text = RenameHint;
+            hint.ForeColor = TextMain;
+            flashTimer.Stop();
+            // After any menu has finished closing, so it can't take the focus back.
+            BeginInvoke((Action)delegate
+            {
+                if (renaming == null) return;
+                renameBox.Focus();
+                renameBox.SelectAll();
+            });
+        }
+
+        private void PlaceRenameBox()
+        {
+            int i = HeaderRowOf(renaming);
+            if (i < 0) { FinishRename(false); return; } // its heading is gone (e.g. the desktop was removed)
+            var r = list.GetItemRectangle(i);
+            int h = renameBox.PreferredHeight + S(10);
+            renamePanel.Bounds = new Rectangle(r.X + S(8), r.Bottom - h - S(1), Math.Min(r.Width - S(16), S(380)), h);
+        }
+
+        private void FinishRename(bool save)
+        {
+            if (renaming == null) return;
+            var d = renaming;
+            string name = renameBox.Text.Trim();
+            renaming = null;
+            renamePanel.Visible = false;
+            hint.Text = HintText;
+            hint.ForeColor = TextDim;
+            if (IsOpen && !closing) search.Focus();
+            if (!save) return;
+            if (name == d.Name || (name == "Desktop " + (d.Index + 1) && VirtualDesktops.CustomName(d.Id).Length == 0)) return; // unchanged
+            ApplyRename(d, name);
+        }
+
+        private void ApplyRename(DesktopInfo d, string name)
+        {
+            if (!VirtualDesktops.Rename(d.Id, name))
+            {
+                Flash("Windows wouldn't rename that desktop.");
+                return;
+            }
+            var keep = SelectedWindow();
+            int top = list.TopIndex;
+            Reload(keep != null ? keep.Handle : IntPtr.Zero);
+            if (top < list.Items.Count) list.TopIndex = top; // stay where you were, so you can see the new name
+            Flash(name.Length == 0 ? "Back to \"Desktop " + (d.Index + 1) + "\"." : "Renamed to \"" + name + "\". It shows in Task View too.");
+        }
+
         // ---- Drag and drop ----
 
         private void ListMouseDown(object sender, MouseEventArgs e)
@@ -799,6 +930,12 @@ namespace WinTabWidget
             bool onWindow = i >= 0 && i < rows.Count && rows[i].Window != null;
             if (e.Button == MouseButtons.Right)
             {
+                if (i >= 0 && i < rows.Count && rows[i].IsHeader && rows[i].Desktop != null
+                    && list.GetItemRectangle(i).Contains(e.Location))
+                {
+                    ShowDesktopMenu(rows[i].Desktop, e.Location);
+                    return;
+                }
                 if (!onWindow) return;
                 list.SelectedIndex = i;
                 ShowMoveMenu(list, e.Location);
@@ -889,9 +1026,19 @@ namespace WinTabWidget
         protected override void OnKeyDown(KeyEventArgs e)
         {
             if (closing) { e.Handled = true; e.SuppressKeyPress = true; return; }
+            if (renaming != null)
+            {
+                // Typing goes into the rename box; only Enter and Esc mean something here.
+                if (e.KeyCode != Keys.Enter && e.KeyCode != Keys.Escape) return;
+                FinishRename(e.KeyCode == Keys.Enter);
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                return;
+            }
             switch (e.KeyCode)
             {
                 case Keys.Escape: HideWidget(); break;
+                case Keys.F2: RenameSelectedDesktop(); break;
                 case Keys.Enter: SwitchToSelected(); break;
                 case Keys.Down: Step(1); break;
                 case Keys.Up: Step(-1); break;
@@ -928,6 +1075,7 @@ namespace WinTabWidget
         {
             if ((keyData & Keys.KeyCode) == Keys.Tab)
             {
+                if (renaming != null) return true; // Tab does nothing while naming a desktop
                 Step((keyData & Keys.Shift) != 0 ? -1 : 1);
                 return true;
             }

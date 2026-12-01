@@ -50,6 +50,8 @@ namespace WinTabWidget
                 new Line("Make a new desktop without leaving this one", "Ctrl+N"),
                 new Line("Move a window: drag it onto a desktop's group, or onto New desktop", "Drag"),
                 new Line("Menu to move or close a window", "Right-click"),
+                new Line("Rename a desktop: double-click its heading (or right-click it)", "Double-click"),
+                new Line("Rename the picked window's desktop", "F2"),
             }},
             new Group { Title = "PINNED APPS", Lines = new[]
             {
@@ -209,7 +211,7 @@ namespace WinTabWidget
             return new List<string>(combo.Split('+'));
         }
 
-        private bool IsMouse(string key) { return key == "Drag" || key == "Right-click"; }
+        private bool IsMouse(string key) { return key == "Drag" || key == "Right-click" || key == "Double-click"; }
 
         private int CapWidth(Graphics measure, string key)
         {
